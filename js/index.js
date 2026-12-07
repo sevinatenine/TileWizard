@@ -14,9 +14,10 @@ function contentBounds() {
     for (let y = 0; y < MAP_HEIGHT; y++)
         for (let x = 0; x < MAP_WIDTH; x++)
             if (map[y][x]) add(x, y, x + 1, y + 1);
-    for (const key of objects.keys()) {
+    for (const [key, value] of objects) {
         const [x, y] = key.split(":").map(Number);
-        add(x, y, x + 1, y + 1);
+        const o = parseObj(value);
+        add(x, y, x + o.fw, y + o.fh);
     }
     for (const [key, state] of edges) {
         if (state === "none") continue;
@@ -87,22 +88,6 @@ function download(blob, name) {
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
-
-function printLevel() {
-    const px = askScale();
-    if (!px) return;
-    const dpi = parseFloat(prompt("Confirm DPI", "300"));
-    const c = renderExport(px);
-    if (!c) return;
-    c.toBlob(blob => {
-        const url = URL.createObjectURL(blob);
-        const w = window.open("");
-        w.document.write(
-            `<style>@page{margin:0}body{margin:0}</style>` +
-            `<img src="${url}" style="width:${c.width / dpi}in" onload="print()">`
-        );
-    });
 }
 
 async function renderLevels(px, all) {
@@ -207,6 +192,10 @@ const showInsideGridInput = document.getElementById("showInsideGrid");
 const mapWidthInput = document.getElementById("mapWidth");
 const mapHeightInput = document.getElementById("mapHeight");
 const mapStyleInput = document.getElementById("mapStyle");
+const search = document.getElementById("search");
+
+const toolName = document.getElementById("toolName");
+const tip = document.getElementById("tip");
 
 const resetButton = document.getElementById("resetBtn");
 
@@ -225,6 +214,20 @@ const tools = {
     object: document.getElementById("objectTool"),
     unobject: document.getElementById("unobjectTool"),
 };
+
+const TOOL_INFO = {
+    pencil: { label: "Pencil", tip: "Ctrl to erase" },
+    eraser: { label: "Eraser", tip: "Ctrl to draw" },
+    room: { label: "Room", tip: "Drag a rectangle, Ctrl to cut it out" },
+    hole: { label: "Hole", tip: "Drag a rectangle to cut out, Ctrl to fill" },
+    line: { label: "Line", tip: "Drag a line, Ctrl to erase it" },
+    wall: { label: "Wall", tip: "Click an edge, Ctrl to reset it" },
+    door: { label: "Door", tip: "Click an edge, Ctrl to reset it" },
+    remove: { label: "Remove Edge", tip: "Click an edge to clear its wall or door" },
+    object: { label: "Object", tip: "R to rotate, Ctrl to remove" },
+    unobject: { label: "Remove Object", tip: "Click or drag over objects" },
+};
+
 
 const wrap = document.getElementById("canvas-wrap");
 
@@ -259,19 +262,33 @@ showInsideGridInput.addEventListener("change", () => {
 var tool = "pencil";
 
 function updateActive() {
-    for (const el of Object.values(tools)) {
-        el.classList.remove("active");
-    }
+    for (const el of Object.values(tools)) el.classList.remove("active");
     tools[tool].classList.add("active");
+
+    const info = TOOL_INFO[tool];
+    toolName.textContent = info.label;
+    tip.textContent = info.tip ? ": " + info.tip : "";
 }
 
 updateActive();
 
 var objectsList = new Map();
 
+const objectDefaults = new Map();
+
+function selectObject(name) {
+    selectedImage = name;
+    const d = objectDefaults.get(name) || { w: 1, h: 1 };
+    placeW = d.w;
+    placeH = d.h;
+    updateImageSelection();
+}
+
 const OBJECTS_DEF = "./assets/objects/objects.json";
 
 let selectedImage = null;
+let placeRotation = 0;
+let hoverCell = null;
 
 function updateImageSelection() {
     for (const [name, img] of objectsList) {
@@ -285,17 +302,19 @@ function updateImageSelection() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const defs = await res.json();
 
-        for (const [name, path] of Object.entries(defs)) {
+        for (const [name, def] of Object.entries(defs)) {
+            const src = typeof def === "string" ? def : def.src;
+            const w = Math.max(1, parseInt(def.w) || 1);
+            const h = Math.max(1, parseInt(def.h) || 1);
+            objectDefaults.set(name, { w, h });
+
             const img = new Image();
-            img.src = "./assets/objects/" + path;
+            img.src = "./assets/objects/" + src;
             img.alt = name;
-            img.title = name;
+            img.title = (w > 1 || h > 1) ? `${name} (${w}×${h})` : name;
             img.className = "object-thumb";
 
-            img.addEventListener("click", () => {
-                selectedImage = name;
-                updateImageSelection();
-            });
+            img.addEventListener("click", () => selectObject(name));
 
             objectsList.set(name, img);
         }
@@ -308,6 +327,7 @@ function updateImageSelection() {
             groups.get(category).push(name);
         }
 
+        const sections = [];
         for (const [category, names] of groups) {
             const d = document.createElement("details");
             d.open = false;
@@ -321,9 +341,26 @@ function updateImageSelection() {
 
             d.append(summary, grid);
             objectsBox.appendChild(d);
+            sections.push({ d, names });
         }
 
-        selectedImage = objectsList.keys().next().value ?? null;
+        search.addEventListener("input", () => {
+            const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+            const searching = words.length > 0;
+
+            for (const { d, names } of sections) {
+                let any = false;
+                for (const name of names) {
+                    const hay = name.toLowerCase().replace(/[_\-\/]/g, " ");
+                    const match = words.every(w => hay.includes(w));
+                    objectsList.get(name).hidden = !match;
+                    if (match) any = true;
+                }
+                d.hidden = !any;
+                d.open = searching && any;
+            }
+        });
+        selectObject(objectsList.keys().next().value ?? null);
         updateImageSelection();
     } catch (e) {
         console.error("Couldn't load objects", e);
@@ -333,6 +370,7 @@ function updateImageSelection() {
 for (const [name, el] of Object.entries(tools)) {
     el.addEventListener("click", () => {
         tool = name;
+        hoverCell = null;
         updateActive();
     });
 }
@@ -546,16 +584,55 @@ function toggleLevelHidden(i) {
     scheduleSave();
 }
 
+function parseObj(value) {
+    const [name, r, w, h] = value.split(";");
+    const rot = (((parseInt(r) || 0) % 360) + 360) % 360;
+    const ow = Math.max(1, parseInt(w) || 1), oh = Math.max(1, parseInt(h) || 1);
+    const swap = rot === 90 || rot === 270;
+    return { name, rot, w: ow, h: oh, fw: swap ? oh : ow, fh: swap ? ow : oh };
+}
+
+function objectCovering(cx, cy) {
+    for (const [key, value] of objects) {
+        const [ax, ay] = key.split(":").map(Number);
+        const o = parseObj(value);
+        if (cx >= ax && cx < ax + o.fw && cy >= ay && cy < ay + o.fh) return [key, o];
+    }
+    return null;
+}
+
+let placeW = 1, placeH = 1;
+
+function footprintAt(c) {
+    const swap = placeRotation === 90 || placeRotation === 270;
+    const fw = swap ? placeH : placeW, fh = swap ? placeW : placeH;
+    return { ax: c.x - Math.floor((fw - 1) / 2), ay: c.y - Math.floor((fh - 1) / 2), fw, fh };
+}
+
 function objectAtCursor(e, erase) {
     const c = cellAt(e.clientX, e.clientY);
     if (!c) return;
-    const key = `${c.x}:${c.y}`;
+
     if (erase) {
-        if (objects.delete(key)) scheduleSave();
-    } else if (selectedImage && objects.get(key) !== selectedImage) {
-        objects.set(key, selectedImage);
-        scheduleSave();
+        const hit = objectCovering(c.x, c.y);
+        if (hit && objects.delete(hit[0])) scheduleSave();
+        return;
     }
+    if (!selectedImage) return;
+
+    const { ax, ay, fw, fh } = footprintAt(c);
+    if (ax < 0 || ay < 0 || ax + fw > MAP_WIDTH || ay + fh > MAP_HEIGHT) return;
+
+    const value = `${selectedImage};${placeRotation};${placeW};${placeH}`;
+    if (objects.get(`${ax}:${ay}`) === value) return;
+
+    for (const [key, v] of [...objects]) {
+        const [kx, ky] = key.split(":").map(Number);
+        const o = parseObj(v);
+        if (kx < ax + fw && kx + o.fw > ax && ky < ay + fh && ky + o.fh > ay) objects.delete(key);
+    }
+    objects.set(`${ax}:${ay}`, value);
+    scheduleSave();
 }
 
 function makeLevel(name, w, h, originX = -Math.floor(w / 2), originY = -Math.floor(h / 2), style = "handDrawn") {
@@ -666,16 +743,15 @@ function currentToLevel() {
 function levelToCurrent(l) {
     MAP_WIDTH = l.width;
     MAP_HEIGHT = l.height;
-    map = rowsToMap(l.rows, l.width, l.height);
+    map = rowsToMap(l.rows, MAP_WIDTH, MAP_HEIGHT);
 
     edges.clear();
     for (const [k, v] of l.edges) edges.set(k, v);
-
+    
     objects.clear();
     for (const [k, v] of l.objects) objects.set(k, v);
 
     GRID_X_OFFSET = l.originX;
-    for (const [k, v] of l.objects) objects.set(k, v);
     GRID_Y_OFFSET = l.originY;
     mapStyleInput.value = l.style;
 
@@ -884,12 +960,6 @@ function setEdge(e, state) {
     scheduleSave();
 }
 
-function setObject(e, state) {
-    const key = `${e.t}:${e.x}:${e.y}`;
-    objects.set(key, state);
-    scheduleSave();
-}
-
 function edgeAt(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const w = screenToWorld(clientX - rect.left, clientY - rect.top);
@@ -936,8 +1006,6 @@ function removeAt(e) {
     setEdge(edge, "none");
 }
 
-canvas.addEventListener("mouseleave", () => { hoverEdge = null; });
-
 function shiftEdges(dx, dy, newW, newH) {
     const next = [];
     for (const [key, state] of edges) {
@@ -952,10 +1020,24 @@ function shiftEdges(dx, dy, newW, newH) {
     for (const [k, v] of next) edges.set(k, v);
 }
 
+function shiftObjects(dx, dy, newW, newH) {
+    const next = [];
+    for (const [key, name] of objects) {
+        const [xs, ys] = key.split(":");
+        const x = +xs + dx, y = +ys + dy;
+        if (x >= 0 && x < newW && y >= 0 && y < newH) {
+            next.push([`${x}:${y}`, name]);
+        }
+    }
+    objects.clear();
+    for (const [k, v] of next) objects.set(k, v);
+}
+
 function resizeMap(newW, newH) {
     const dx = Math.floor((newW - MAP_WIDTH) / 2);
     const dy = Math.floor((newH - MAP_HEIGHT) / 2);
     shiftEdges(dx, dy, newW, newH);
+    shiftObjects(dx, dy, newW, newH);
     const next = makeMap(newW, newH);
 
     for (let y = 0; y < MAP_HEIGHT; y++) {
@@ -1179,6 +1261,7 @@ canvas.addEventListener("mousedown", (e) => {
         startCamera = { x: camera.x, y: camera.y };
     } else if (e.button === 0) {
         down = true;
+        pushUndo();
         if (tool == "pencil") {
             if (e.ctrlKey) {
                 clearAt(e.clientX, e.clientY);
@@ -1238,6 +1321,8 @@ function findCoordsInLine(x0, y0, x1, y1) {
     return points;
 }
 
+canvas.addEventListener("mouseleave", () => { hoverEdge = null; hoverCell = null; });
+
 window.addEventListener("mouseup", (e) => {
     hoverEdge = ((tool == "wall" || tool == "door" || tool == "remove") && e.target === canvas && !dragging) ? edgeAt(e.clientX, e.clientY) : null;
     const ctrl = e.button === 0 && e.ctrlKey;
@@ -1268,8 +1353,58 @@ window.addEventListener("mouseup", (e) => {
     }
 });
 
+window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === "r" && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+        placeRotation = (placeRotation + 90) % 360;
+    }
+});
+
+window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+        makingSelection = false;
+        makingLine = false;
+    }
+});
+
+const undoStack = [], redoStack = [];
+
+function snapshot() {
+    return JSON.stringify({
+        rows: map.map(r => r.join("")),
+        edges: [...edges],
+        objects: [...objects],
+    });
+}
+
+function pushUndo() {
+    undoStack.push(snapshot());
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack.length = 0;
+}
+
+function restore(s) {
+    const d = JSON.parse(s);
+    map = rowsToMap(d.rows, MAP_WIDTH, MAP_HEIGHT);
+    edges.clear();   for (const [k, v] of d.edges)   edges.set(k, v);
+    objects.clear(); for (const [k, v] of d.objects) objects.set(k, v);
+    scheduleSave();
+}
+
+window.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z") return;
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    e.preventDefault();
+    const from = e.shiftKey ? redoStack : undoStack;
+    const to = e.shiftKey ? undoStack : redoStack;
+    if (!from.length) return;
+    to.push(snapshot());
+    restore(from.pop());
+});
+
 window.addEventListener("mousemove", (e) => {
     hoverEdge = ((tool == "wall" || tool == "door" || tool == "remove") && e.target === canvas && !dragging) ? edgeAt(e.clientX, e.clientY) : null;
+    hoverCell = (tool == "object" && e.target === canvas && !dragging) ? cellAt(e.clientX, e.clientY) : null;
     if (dragging) {
         const size = BASE_TILE_SIZE * zoom;
         camera.x = startCamera.x - (e.clientX - start.x) / size;
@@ -1343,6 +1478,35 @@ function ghostEdges(lvl) {
         ghostCache.set(lvl, c);
     }
     return c.map;
+}
+
+function drawObjectAt(name, rotation, x0, y0, tw, th) {
+    const img = objectsList.get(name);
+    if (!img || !img.complete) return;
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    if (!nw || !nh) return;
+
+    const swap = rotation === 90 || rotation === 270;
+    const bw = swap ? th : tw, bh = swap ? tw : th;
+
+    let dw = bw, dh = bh;
+    if (Math.abs(nw / nh - bw / bh) > 0.02) {
+        const s = Math.min(bw / nw, bh / nh);
+        dw = Math.round(nw * s);
+        dh = Math.round(nh * s);
+    }
+
+    const mip = pickMip(getMips(name, img), dw);
+
+    if (rotation) {
+        ctx.save();
+        ctx.translate(x0 + tw / 2, y0 + th / 2);
+        ctx.rotate(rotation * Math.PI / 180);
+        ctx.drawImage(mip, -dw / 2, -dh / 2, dw, dh);
+        ctx.restore();
+    } else {
+        ctx.drawImage(mip, x0 + Math.round((tw - dw) / 2), y0 + Math.round((th - dh) / 2), dw, dh);
+    }
 }
 
 function drawGhostLevel(lvl, color, view) {
@@ -1468,37 +1632,22 @@ function drawGrid() {
         }
     }
 
-    for (const [key, name] of v.objects) {
-        const img = objectsList.get(name);
-        if (!img || !img.complete) continue;
-        const [xs, ys] = key.split(":");
-        const x0 = Math.round(worldToScreenX(+xs + ox));
-        const y0 = Math.round(worldToScreenY(+ys + oy));
-        const x1 = Math.round(worldToScreenX(+xs + 1 + ox));
-        const y1 = Math.round(worldToScreenY(+ys + 1 + oy));
-        if (x1 < 0 || y1 < 0 || x0 > width || y0 > height) continue;
-        const tw = x1 - x0, th = y1 - y0;
-        const s = Math.min(tw / img.naturalWidth, th / img.naturalHeight);
-        const w = img.naturalWidth * s, h = img.naturalHeight * s;
-
-        const nw = img.naturalWidth, nh = img.naturalHeight;
-        if (!nw || !nh) continue;
-
-        let dx = x0, dy = y0, dw = tw, dh = th;
-
-        if (Math.abs(nw / nh - 1) > 0.02) {
-            const s = Math.min(tw / nw, th / nh);
-            dw = Math.round(nw * s);
-            dh = Math.round(nh * s);
-            dx = x0 + Math.round((tw - dw) / 2);
-            dy = y0 + Math.round((th - dh) / 2);
+    if (v.showGrid) {
+        ctx.strokeStyle = "#ccc";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let i = minX; i <= maxX; i++) {
+            const sx = Math.round(worldToScreenX(i + ox)) + 0.5;
+            ctx.moveTo(sx, screenTop);
+            ctx.lineTo(sx, screenBottom);
         }
-
-        const mip = pickMip(getMips(name, img), dw);
-        ctx.drawImage(mip, dx, dy, dw, dh);
-    }
-
-    if (v.showInsideGrid && !v.showGrid) {
+        for (let j = minY; j <= maxY; j++) {
+            const sy = Math.round(worldToScreenY(j + oy)) + 0.5;
+            ctx.moveTo(screenLeft, sy);
+            ctx.lineTo(screenRight, sy);
+        }
+        ctx.stroke();
+    } else if (v.showInsideGrid) {
         ctx.strokeStyle = "#ccc";
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1518,6 +1667,17 @@ function drawGrid() {
             }
         }
         ctx.stroke();
+    }
+
+    for (const [key, value] of v.objects) {
+        const o = parseObj(value);
+        const [xs, ys] = key.split(":");
+        const x0 = Math.round(worldToScreenX(+xs + ox));
+        const y0 = Math.round(worldToScreenY(+ys + oy));
+        const x1 = Math.round(worldToScreenX(+xs + o.fw + ox));
+        const y1 = Math.round(worldToScreenY(+ys + o.fh + oy));
+        if (x1 < 0 || y1 < 0 || x0 > width || y0 > height) continue;
+        drawObjectAt(o.name, o.rot, x0, y0, x1 - x0, y1 - y0);
     }
 
     const inRange = (x, y) => !(x < fx0 - 1 || x > fx1 + 1 || y < fy0 - 1 || y > fy1 + 1);
@@ -1569,6 +1729,18 @@ function drawGrid() {
             drawGhostLevel(lvl, d < 0 ? GHOST_BELOW : GHOST_ABOVE, view);
         }
 
+        if (hoverCell && selectedImage) {
+            const { ax, ay, fw, fh } = footprintAt(hoverCell);
+            const px0 = Math.round(worldToScreenX(ax + ox));
+            const py0 = Math.round(worldToScreenY(ay + oy));
+            const px1 = Math.round(worldToScreenX(ax + fw + ox));
+            const py1 = Math.round(worldToScreenY(ay + fh + oy));
+            ctx.save();
+            ctx.globalAlpha = 0.5;
+            drawObjectAt(selectedImage, placeRotation, px0, py0, px1 - px0, py1 - py0);
+            ctx.restore();
+        }
+
         if (hoverEdge) {
             ctx.fillStyle = "rgba(0, 100, 255, 0.5)";
             fillEdge(hoverEdge.t, hoverEdge.x, hoverEdge.y, wallB);
@@ -1597,23 +1769,6 @@ function drawGrid() {
                 ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
             }
         }
-    }
-
-    if (v.showGrid) {
-        ctx.strokeStyle = "#ccc";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let i = minX; i <= maxX; i++) {
-            const sx = Math.round(worldToScreenX(i + ox)) + 0.5;
-            ctx.moveTo(sx, screenTop);
-            ctx.lineTo(sx, screenBottom);
-        }
-        for (let j = minY; j <= maxY; j++) {
-            const sy = Math.round(worldToScreenY(j + oy)) + 0.5;
-            ctx.moveTo(screenLeft, sy);
-            ctx.lineTo(screenRight, sy);
-        }
-        ctx.stroke();
     }
 }
 

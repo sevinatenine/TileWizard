@@ -265,6 +265,9 @@
             outline: 2px solid #0064ff;
             background: rgba(0, 100, 255, 0.15);
         }
+
+        #toolName { font-size: 14px; font-weight: bold; }
+        #tip { font-size: 12px; color: #666; font-weight: normal; }
     </style>
 </head>
 <body>
@@ -284,9 +287,10 @@
                 <button type="button" id="wallTool" title="Wall"><img src="./assets/wall.png" alt="Wall"></button>
                 <button type="button" id="doorTool" title="Door"><img src="./assets/door.png" alt="Door"></button>
                 <button type="button" id="removeTool" title="Remove"><img src="./assets/remove.png" alt="Remove"></button>
-                <button type="button" id="objectTool" title="Object"><img src="./assets/object.png" alt="Door"></button>
-                <button type="button" id="unobjectTool" title="Unobject"><img src="./assets/unobject.png" alt="Remove"></button>
+                <button type="button" id="objectTool" title="Object"><img src="./assets/object.png" alt="Object"></button>
+                <button type="button" id="unobjectTool" title="Unobject"><img src="./assets/unobject.png" alt="Unobject"></button>
             </div>
+            <div><span id="toolName"></span><span id="tip"></span></div>
             <div class="header">Level Settings</div>
             <div class="settings-box">
                 <div class="row">
@@ -332,6 +336,7 @@
             </div>
             <div class="header">Objects</div>
             <div class="settings-box">
+                <input placeholder="Search" id="search">
                 <div id="objectsBox"></div>
             </div>
         </div>
