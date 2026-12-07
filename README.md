@@ -1,5 +1,7 @@
 # TileWizard
 
+![Running](./assets/running.png)
+
 TileWizard is a DND map editor. It allows you to quickly make DND maps, create walls and doors and to easily add objects, furniture, items, and other DND props. It allows you to easily save and load the map, export it as an image and print it out. There is also a level system that lets you easily align stairs and trapdoors to make multi-story structures.
 
 ## Why?
