@@ -1,0 +1,9 @@
+assets/objects/objects
+assets/objects/paths
+assets/objects/patterns
+assets/objects/portals
+assets/objects/terrain
+assets/objects/tilesets
+assets/objects/walls
+*/.DS_Store
+.DS_Store

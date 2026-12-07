@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+
+        html, body {
+            height: 100%;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: Arial, Helvetica, sans-serif;
+        }
+
+        #topbar {
+            border-bottom: 1px solid black;
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            height: 50px;
+            flex: none;
+        }
+
+        #topbar h1 {
+            margin: 0;
+            font-size: 20px;
+        }
+
+        #content {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+        }
+
+        #sidebar {
+            width: clamp(200px, 20vw, 320px);
+            flex: none;
+            min-height: 0;
+            overflow-y: auto;
+            border-right: 1px solid black;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 10px;
+        }
+
+        #sidebar .header {
+            font-size: 20px;
+            border-bottom: 1px solid gray;
+            padding-bottom: 5px;
+            margin-bottom: 5px;
+        }
+
+        #canvas-wrap {
+            flex: 1;
+            min-width: 0;
+            position: relative;
+        }
+
+        #canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .settings-box {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            gap: 5px;
+        }
+
+        .row {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+        }
+
+        .row label {
+            flex: 1;
+            cursor: pointer;
+        }
+
+        .flex-evenly {
+            display: flex;
+            gap: 5px;
+        }
+
+        .flex-evenly > * {
+            flex: 1;
+        }
+
+        #tools {
+            display: grid;
+            grid-template-columns: repeat(5, auto);
+            justify-content: center;
+            gap: 4px;
+            margin-bottom: 10px;
+        }
+
+        #tools > button {
+            padding: 4px;
+            border: 2px solid transparent;
+            background: none;
+            cursor: pointer;
+            line-height: 0;
+        }
+
+        #tools img {
+            width: 32px;
+            height: 32px;
+            display: block;
+            image-rendering: pixelated;
+        }
+
+        #tools > button.active {
+            border-color: #0064ff;
+            background: rgba(0, 100, 255, 0.15);
+        }
+
+        #tools > button:focus-visible {
+            outline: 2px solid #0064ff;
+            outline-offset: 1px;
+        }
+
+        button, input, select {
+            border: 1px solid black;
+            padding: 5px;
+            cursor: pointer;
+        }
+
+        input[type="number"] {
+            width: 60px;
+        }
+
+        input[type="checkbox"] {
+            appearance: none;
+            -webkit-appearance: none;
+            position: relative;
+            margin: 0;
+            padding: 0;
+            width: 1.25rem;
+            height: 1.25rem;
+            border: 1px solid black;
+            background-color: white;
+            transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        input[type="checkbox"]::before {
+            content: "";
+            position: absolute;
+            left: 50%;
+            top: 46%;
+            width: 0.32rem;
+            height: 0.65rem;
+            border: solid white;
+            border-width: 0 2px 2px 0;
+            transform: translate(-50%, -50%) rotate(45deg) scale(0);
+            clip-path: polygon(0 100%, 0 100%, 0 100%, 0 100%);
+            transition:
+                transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+                clip-path 0.25s ease-out 0.05s;
+        }
+
+        input[type="checkbox"]:checked {
+            background-color: #2563eb;
+            border-color: #2563eb;
+        }
+
+        input[type="checkbox"]:checked::before {
+            transform: translate(-50%, -50%) rotate(45deg) scale(1);
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+        }
+
+        input[type="checkbox"]:active {
+            box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25);
+        }
+
+        input[type="checkbox"]:focus-visible {
+            outline: 2px solid #0064ff;
+            outline-offset: 2px;
+        }
+
+        #levels { display: flex; flex-direction: column; gap: 4px; }
+        .level { 
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 6px;
+            border: 2px solid transparent;
+            cursor: pointer;
+        }
+        .level:hover {
+            border-color: gray;
+        }
+        .level.active { border-color: #0064ff; background: rgba(0, 100, 255, 0.15); }
+        .level .level-name { flex: 1; }
+
+        .level.hidden-level .level-name { opacity: 0.45; text-decoration: line-through; }
+
+        @media (prefers-reduced-motion: reduce) {
+            input[type="checkbox"],
+            input[type="checkbox"]::before {
+                transition: none;
+            }
+        }
+
+        .level button {
+            padding: 2px;
+            line-height: 0;
+            background: none;
+        }
+
+        .level button img {
+            display: block;
+            image-rendering: pixelated;
+        }
+
+        button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        #objectsBox {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        #objectsBox summary {
+            cursor: pointer;
+            font-weight: bold;
+            padding: 2px 0;
+        }
+
+        .object-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, 34px);
+            gap: 2px;
+            padding-top: 4px;
+        }
+
+        .object-thumb {
+            width: 32px;
+            height: 32px;
+            object-fit: contain;
+            border: 1px solid black;
+            cursor: pointer;
+            image-rendering: auto;
+        }
+
+        .object-thumb.selected {
+            border-color: #0064ff;
+            outline: 2px solid #0064ff;
+            background: rgba(0, 100, 255, 0.15);
+        }
+    </style>
+</head>
+<body>
+    <div id="topbar">
+        <h1>TileWizard</h1>
+    </div>
+    <div id="content">
+        <div id="sidebar">
+            <div class="header">Tools</div>
+            <div id="tools">
+                <button type="button" id="pencilTool" title="Pencil"><img src="./assets/pencil.png" alt="Pencil"></button>
+                <button type="button" id="eraserTool" title="Eraser"><img src="./assets/eraser.png" alt="Eraser"></button>
+                <button type="button" id="roomTool" title="Room"><img src="./assets/room.png" alt="Room"></button>
+                <button type="button" id="holeTool" title="Hole"><img src="./assets/hole.png" alt="Hole"></button>
+                <button type="button" id="lineTool" title="Line"><img src="./assets/line.png" alt="Line"></button>
+
+                <button type="button" id="wallTool" title="Wall"><img src="./assets/wall.png" alt="Wall"></button>
+                <button type="button" id="doorTool" title="Door"><img src="./assets/door.png" alt="Door"></button>
+                <button type="button" id="removeTool" title="Remove"><img src="./assets/remove.png" alt="Remove"></button>
+                <button type="button" id="objectTool" title="Object"><img src="./assets/object.png" alt="Door"></button>
+                <button type="button" id="unobjectTool" title="Unobject"><img src="./assets/unobject.png" alt="Remove"></button>
+            </div>
+            <div class="header">Level Settings</div>
+            <div class="settings-box">
+                <div class="row">
+                    <label for="showGrid">Show Grid</label>
+                    <input id="showGrid" type="checkbox" checked>
+                </div>
+                <div class="row">
+                    <label for="showInsideGrid">Show Inside Grid</label>
+                    <input id="showInsideGrid" type="checkbox" checked>
+                </div>
+                <div class="row">
+                    <label for="mapWidth">Map Width</label>
+                    <input id="mapWidth" type="number" min="1" max="256">
+                </div>
+                <div class="row">
+                    <label for="mapHeight">Map Height</label>
+                    <input id="mapHeight" type="number" min="1" max="256">
+                </div>
+                <div class="row">
+                    <label for="mapStyle">Map Style</label>
+                    <select id="mapStyle"></select>
+                </div>
+            </div>
+            <div class="header">Levels</div>
+            <div id="levels"></div>
+            <div class="header">Controls</div>
+            <div class="settings-box">
+                <div class="flex-evenly">
+                    <button type="button" id="saveBtn">Save</button>
+                    <button type="button" id="loadBtn">Load</button>
+                </div>
+                <div class="flex-evenly">
+                    <button type="button" id="exportLevelBtn">Export Level</button>
+                    <button type="button" id="exportAllBtn">Export All</button>
+                </div>
+                <div class="flex-evenly">
+                    <button type="button" id="printLevelBtn">Print Level</button>
+                    <button type="button" id="printAllBtn">Print All</button>
+                </div>
+                <div class="flex-evenly">
+                    <button type="button" id="resetBtn">Reset</button>
+                </div>
+            </div>
+            <div class="header">Objects</div>
+            <div class="settings-box">
+                <div id="objectsBox"></div>
+            </div>
+        </div>
+        <div id="canvas-wrap">
+            <canvas id="canvas"></canvas>
+        </div>
+    </div>
+
+    <input id="loadFile" type="file" accept=".json" hidden>
+
+    <script src="js/index.js"></script>
+</body>
+</html>
